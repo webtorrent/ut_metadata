@@ -251,3 +251,55 @@ test('stop receiving data after cancel', t => {
 
   process.nextTick(() => t.pass('no metadata received'))
 })
+
+// A peer that does not use this package
+function connect (t, metadata, onConnect, { m = { ut_metadata: 3 }, ...handshake } = {}) {
+  const wire = new Protocol()
+  const peer = new Protocol()
+  wire.pipe(peer).pipe(wire)
+  wire.use(utMetadata(metadata))
+  wire.ut_metadata.on('warning', () => {})
+  if (!metadata) wire.ut_metadata.fetch()
+
+  peer._sendExtendedHandshake = () => peer.extended(0, { m, ...handshake })
+  peer.on('handshake', () => peer.handshake(leavesMetadata.parsedTorrent.infoHash, id2))
+  wire.once('extended', () => {
+    const send = (message, trailer = Buffer.alloc(0)) => {
+      peer.extended('ut_metadata', Buffer.concat([message ? bencode.encode(message) : Buffer.alloc(0), trailer]))
+    }
+    setTimeout(() => {
+      onConnect(send)
+      setTimeout(() => {
+        t.notOk(wire.destroyed, 'the connection stays open')
+        wire.destroy()
+        peer.destroy()
+        t.end()
+      }, 100)
+    }, 50)
+  })
+  wire.handshake(leavesMetadata.parsedTorrent.infoHash, id1)
+}
+
+test('ignore an empty message', t => {
+  connect(t, leavesMetadata.torrent, send => send(null))
+})
+
+test('ignore a request from a peer that cannot receive ut_metadata messages', t => {
+  connect(t, leavesMetadata.torrent, send => send({ msg_type: 0, piece: 0 }), { m: {} })
+})
+
+test('ignore data that is not in the metadata', t => {
+  connect(t, null, send => {
+    send({ msg_type: 1, piece: 9000 }, Buffer.alloc(100))
+    send({ msg_type: 1, piece: -1 }, Buffer.alloc(100))
+    send({ msg_type: 1 }, Buffer.alloc(100))
+    send({ msg_type: 1, piece: 0 }, Buffer.alloc(501))
+  }, { metadata_size: 500 })
+})
+
+test('ignore data from a peer that did not send the size of the metadata', t => {
+  connect(t, null, send => {
+    send({ msg_type: 1, piece: 0 }, Buffer.alloc(100))
+    send({ msg_type: 1, piece: 0 })
+  })
+})

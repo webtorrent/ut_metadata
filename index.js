@@ -71,7 +71,7 @@ export default metadata => {
         return
       }
 
-      switch (dict.msg_type) {
+      switch (dict?.msg_type) {
         case 0:
           // ut_metadata request (from peer)
           // example: { 'msg_type': 0, 'piece': 0 }
@@ -144,6 +144,7 @@ export default metadata => {
     }
 
     _send (dict, trailer) {
+      if (!this._wire.peerExtendedMapping.ut_metadata) return // the peer cannot receive our messages
       let buf = bencode.encode(dict)
       if (ArrayBuffer.isView(trailer)) {
         buf = concat([buf, trailer])
@@ -183,6 +184,9 @@ export default metadata => {
 
     _onData (piece, buf, totalSize) {
       if (buf.length > PIECE_LENGTH || !this._fetching) {
+        return
+      }
+      if (!(piece >= 0 && piece < this._numPieces) || piece * PIECE_LENGTH + buf.length > this._metadataSize) {
         return
       }
       this.metadata.set(buf, piece * PIECE_LENGTH)
