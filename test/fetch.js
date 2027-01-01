@@ -261,14 +261,17 @@ function connect (t, metadata, onConnect, { m = { ut_metadata: 3 }, ...handshake
   wire.ut_metadata.on('warning', () => {})
   if (!metadata) wire.ut_metadata.fetch()
 
+  const messages = []
   peer._sendExtendedHandshake = () => peer.extended(0, { m, ...handshake })
+  peer.on('extended', (ext, message) => { if (ext !== 'handshake') messages.push(message) })
   peer.on('handshake', () => peer.handshake(leavesMetadata.parsedTorrent.infoHash, id2))
   wire.once('extended', () => {
     const send = (message, trailer = Buffer.alloc(0)) => {
       peer.extended('ut_metadata', Buffer.concat([message ? bencode.encode(message) : Buffer.alloc(0), trailer]))
     }
     setTimeout(() => {
-      onConnect(send)
+      messages.length = 0
+      onConnect(send, messages)
       setTimeout(() => {
         t.notOk(wire.destroyed, 'the connection stays open')
         wire.destroy()
@@ -301,5 +304,14 @@ test('ignore data from a peer that did not send the size of the metadata', t => 
   connect(t, null, send => {
     send({ msg_type: 1, piece: 0 }, Buffer.alloc(100))
     send({ msg_type: 1, piece: 0 })
+  })
+})
+
+test('reject a request for a piece that does not exist', t => {
+  connect(t, leavesMetadata.torrent, (send, messages) => {
+    for (const piece of [1, 9000, -1]) send({ msg_type: 0, piece })
+    setTimeout(() => {
+      t.deepEqual(messages.map(message => bencode.decode(message)), [1, 9000, -1].map(piece => ({ msg_type: 2, piece })))
+    }, 50)
   })
 })

@@ -169,7 +169,7 @@ export default metadata => {
     }
 
     _onRequest (piece) {
-      if (!this._metadataComplete) {
+      if (!this._metadataComplete || !(piece >= 0 && piece * PIECE_LENGTH < this.metadata.length)) {
         this._reject(piece)
         return
       }
