@@ -198,7 +198,7 @@ test('discard invalid metadata', t => {
   const wire2 = new Protocol()
   wire1.pipe(wire2).pipe(wire1)
 
-  const invalidMetadata = leavesMetadata.torrent.slice(0)
+  const invalidMetadata = Buffer.from(leavesMetadata.torrent)
   invalidMetadata[55] = 65 // mess up a byte in the info block
 
   wire1.use(utMetadata(invalidMetadata))
@@ -314,4 +314,27 @@ test('reject a request for a piece that does not exist', t => {
       t.deepEqual(messages.map(message => bencode.decode(message)), [1, 9000, -1].map(piece => ({ msg_type: 2, piece })))
     }, 50)
   })
+})
+
+test('fetch() from a peer that gets the metadata after the connection starts', t => {
+  t.plan(2)
+
+  const wire1 = new Protocol()
+  const wire2 = new Protocol()
+  wire1.pipe(wire2).pipe(wire1)
+  wire1.use(utMetadata())
+  wire2.use(utMetadata())
+  wire1.extendedHandshake.p = 6881
+  wire1.ut_metadata.on('warning', () => {})
+  wire2.ut_metadata.on('warning', () => {})
+  wire2.ut_metadata.fetch()
+
+  wire2.ut_metadata.on('metadata', metadata => {
+    t.equal(metadata.toString('hex'), bencode.encode({ info: bencode.decode(leavesMetadata.torrent).info }).toString('hex'))
+    t.equal(wire2.peerExtendedHandshake.p, 6881, 'the second handshake keeps the other values')
+  })
+  wire2.once('extended', () => wire1.ut_metadata.setMetadata(leavesMetadata.torrent))
+
+  wire2.on('handshake', () => wire2.handshake(leavesMetadata.parsedTorrent.infoHash, id2))
+  wire1.handshake(leavesMetadata.parsedTorrent.infoHash, id1)
 })

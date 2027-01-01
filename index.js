@@ -135,6 +135,10 @@ export default metadata => {
       this._metadataComplete = true
       this._metadataSize = this.metadata.length
       this._wire.extendedHandshake.metadata_size = this._metadataSize
+      // The peer connected before we had the metadata, so tell it that we have it now
+      if (this._wire._extendedHandshakeSent && !this._wire.peerExtendedHandshake.metadata_size) {
+        this._wire._sendExtendedHandshake()
+      }
 
       this.emit('metadata', bencode.encode({
         info: bencode.decode(this.metadata)
