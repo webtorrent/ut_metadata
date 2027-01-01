@@ -71,7 +71,7 @@ export default metadata => {
         return
       }
 
-      switch (dict.msg_type) {
+      switch (dict?.msg_type) {
         case 0:
           // ut_metadata request (from peer)
           // example: { 'msg_type': 0, 'piece': 0 }
@@ -135,6 +135,10 @@ export default metadata => {
       this._metadataComplete = true
       this._metadataSize = this.metadata.length
       this._wire.extendedHandshake.metadata_size = this._metadataSize
+      // The peer connected before we had the metadata, so tell it that we have it now
+      if (this._wire._extendedHandshakeSent && !this._wire.peerExtendedHandshake.metadata_size) {
+        this._wire._sendExtendedHandshake()
+      }
 
       this.emit('metadata', bencode.encode({
         info: bencode.decode(this.metadata)
@@ -144,6 +148,7 @@ export default metadata => {
     }
 
     _send (dict, trailer) {
+      if (!this._wire.peerExtendedMapping.ut_metadata) return // the peer cannot receive our messages
       let buf = bencode.encode(dict)
       if (ArrayBuffer.isView(trailer)) {
         buf = concat([buf, trailer])
@@ -168,7 +173,7 @@ export default metadata => {
     }
 
     _onRequest (piece) {
-      if (!this._metadataComplete) {
+      if (!this._metadataComplete || !(piece >= 0 && piece * PIECE_LENGTH < this.metadata.length)) {
         this._reject(piece)
         return
       }
@@ -183,6 +188,9 @@ export default metadata => {
 
     _onData (piece, buf, totalSize) {
       if (buf.length > PIECE_LENGTH || !this._fetching) {
+        return
+      }
+      if (!(piece >= 0 && piece < this._numPieces) || piece * PIECE_LENGTH + buf.length > this._metadataSize) {
         return
       }
       this.metadata.set(buf, piece * PIECE_LENGTH)
